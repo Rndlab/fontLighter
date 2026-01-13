@@ -34,19 +34,7 @@ pip install fonttools
 将以下文件放在同一目录中：
 
 1. **输入字体文件**：重命名为 `input.ttf`
-2. **汉字表文件**：确保有 `common_chinese.txt`（脚本会自动创建示例）
-
-### 汉字表格式
-
-`common_chinese.txt` 文件应使用以下格式：
-```
-0001	一	yī
-0002	乙	yǐ
-0003	二	èr
-0004	十	shí
-0005	丁	dīng
-...
-```
+2. **汉字表文件**：确保有 `common_chinese.txt`
 
 ## 使用方法
 
