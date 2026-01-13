@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-字体文件缩减工具 - 精简版
+字体文件子集化工具 - 增强版
+弹出文件选择器选择TTF文件，在原目录生成_lighter后缀的子集字体
 """
 
 import os
 import sys
+import tkinter as tk
+from tkinter import filedialog
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
-def load_common_chinese(txt_file="common_chinese.txt"):
+def load_common_chinese(txt_file):
     """从TXT文件加载常用汉字"""
     chars = set()
     try:
@@ -68,10 +71,10 @@ def get_alphanumeric():
     
     return letters | digits | whitespace
 
-def create_character_set():
+def create_character_set(chinese_file_path):
     """创建要保留的字符集合"""
     # 1. 加载常用汉字
-    chinese_chars = load_common_chinese("common_chinese.txt")
+    chinese_chars = load_common_chinese(chinese_file_path)
     
     # 2. 添加英文字母和数字
     alphanumeric = get_alphanumeric()
@@ -92,36 +95,82 @@ def create_character_set():
     
     return chars_str
 
-def subset_font(input_font="input.ttf", output_font="output_subset.ttf"):
+def get_chinese_file_path(script_dir, font_file_path):
+    """获取汉字表文件路径"""
+    # 优先在字体文件所在目录查找
+    font_dir = os.path.dirname(font_file_path)
+    possible_paths = [
+        os.path.join(font_dir, "common_chinese.txt"),
+        os.path.join(script_dir, "common_chinese.txt"),
+    ]
+    
+    for path in possible_paths:
+        if os.path.exists(path):
+            return path
+    
+    # 如果都没找到，返回None
+    return None
+
+def generate_output_filename(input_file):
+    """生成输出文件名，添加_lighter后缀"""
+    directory = os.path.dirname(input_file)
+    filename = os.path.basename(input_file)
+    name, ext = os.path.splitext(filename)
+    
+    # 如果已经有_lighter后缀，避免重复添加
+    if name.endswith('_lighter'):
+        new_name = f"{name}{ext}"
+    else:
+        new_name = f"{name}_lighter{ext}"
+    
+    output_file = os.path.join(directory, new_name)
+    
+    # 避免覆盖，如果文件已存在则添加数字后缀
+    counter = 1
+    original_output = output_file
+    while os.path.exists(output_file):
+        if name.endswith('_lighter'):
+            base_name = name[:-8]  # 移除_lighter
+        else:
+            base_name = name
+        new_name = f"{base_name}_lighter({counter}){ext}"
+        output_file = os.path.join(directory, new_name)
+        counter += 1
+    
+    return output_file
+
+def subset_font(font_file_path, chinese_file_path):
     """缩减字体文件"""
     
     # 检查输入文件是否存在
-    if not os.path.exists(input_font):
-        print(f"✗ 错误: 输入字体文件不存在: {input_font}")
-        print(f"请将字体文件命名为 {input_font} 并放在同一目录")
+    if not os.path.exists(font_file_path):
+        print(f"✗ 错误: 字体文件不存在: {font_file_path}")
         return False
     
-    # 检查汉字文件是否存在
-    if not os.path.exists("common_chinese.txt"):
-        print("✗ 错误: 常用汉字表文件不存在: common_chinese.txt")
+    if not os.path.exists(chinese_file_path):
+        print(f"✗ 错误: 汉字表文件不存在: {chinese_file_path}")
         return False
     
     # 获取要保留的字符
     print("=" * 60)
     print("开始创建字符集...")
-    text = create_character_set()
+    text = create_character_set(chinese_file_path)
     
     if not text:
         print("✗ 错误: 字符集为空")
         return False
     
+    # 生成输出文件名
+    output_font = generate_output_filename(font_file_path)
+    
     print("\n" + "=" * 60)
-    print(f"开始缩减字体: {input_font}")
+    print(f"开始缩减字体: {os.path.basename(font_file_path)}")
+    print(f"输出文件: {os.path.basename(output_font)}")
     
     try:
         # 准备参数 - 简化参数避免错误
         args = [
-            input_font,
+            font_file_path,
             f'--text={text}',
             f'--output-file={output_font}',
             '--no-hinting',
@@ -142,7 +191,7 @@ def subset_font(input_font="input.ttf", output_font="output_subset.ttf"):
         
         # 验证输出文件
         if os.path.exists(output_font):
-            original_size = os.path.getsize(input_font)
+            original_size = os.path.getsize(font_file_path)
             new_size = os.path.getsize(output_font)
             reduction = (1 - new_size / original_size) * 100
             
@@ -152,27 +201,15 @@ def subset_font(input_font="input.ttf", output_font="output_subset.ttf"):
             font.close()
             
             print(f"\n✓ 字体缩减完成!")
-            print(f"原始文件: {input_font} ({original_size:,} 字节)")
-            print(f"新文件: {output_font} ({new_size:,} 字节)")
+            print(f"原始文件: {os.path.basename(font_file_path)} ({original_size:,} 字节)")
+            print(f"新文件: {os.path.basename(output_font)} ({new_size:,} 字节)")
             print(f"缩减比例: {reduction:.1f}%")
             print(f"包含字形数: {num_glyphs}")
             
-            # 测试字体是否有效
-            print("\n测试新字体...")
-            try:
-                test_font = TTFont(output_font)
-                if len(test_font.getGlyphOrder()) > 1:
-                    print("✓ 新字体测试成功，可以使用")
-                else:
-                    print("⚠ 警告: 新字体可能为空")
-                test_font.close()
-            except:
-                print("⚠ 警告: 新字体读取测试失败")
-            
-            return True
+            return True, output_font
         else:
             print("✗ 错误: 输出文件未生成")
-            return False
+            return False, None
             
     except Exception as e:
         print(f"✗ 字体处理失败: {e}")
@@ -181,7 +218,7 @@ def subset_font(input_font="input.ttf", output_font="output_subset.ttf"):
         print("\n尝试使用更简单的参数重新处理...")
         try:
             simple_args = [
-                input_font,
+                font_file_path,
                 f'--text={text}',
                 f'--output-file={output_font}',
                 '--ignore-missing-unicodes',
@@ -190,101 +227,108 @@ def subset_font(input_font="input.ttf", output_font="output_subset.ttf"):
             subset.main(simple_args)
             
             if os.path.exists(output_font):
-                original_size = os.path.getsize(input_font)
+                original_size = os.path.getsize(font_file_path)
                 new_size = os.path.getsize(output_font)
                 reduction = (1 - new_size / original_size) * 100
                 
                 print(f"\n✓ 字体缩减完成 (使用简化参数)!")
-                print(f"原始文件: {input_font} ({original_size:,} 字节)")
-                print(f"新文件: {output_font} ({new_size:,} 字节)")
+                print(f"原始文件: {os.path.basename(font_file_path)} ({original_size:,} 字节)")
+                print(f"新文件: {os.path.basename(output_font)} ({new_size:,} 字节)")
                 print(f"缩减比例: {reduction:.1f}%")
-                return True
+                return True, output_font
         except Exception as e2:
             print(f"✗ 简化处理也失败: {e2}")
         
-        return False
+        return False, None
+
+def select_font_file():
+    """弹出文件选择器选择字体文件"""
+    root = tk.Tk()
+    root.withdraw()  # 隐藏主窗口
+    
+    filetypes = [
+        ("TrueType字体文件", "*.ttf"),
+        ("所有文件", "*.*")
+    ]
+    
+    font_file = filedialog.askopenfilename(
+        title="选择要处理的字体文件",
+        filetypes=filetypes,
+        initialdir=os.path.expanduser("~")
+    )
+    
+    root.destroy()
+    
+    if not font_file:
+        print("未选择字体文件，程序退出")
+        return None
+    
+    return font_file
 
 def main():
     """主函数"""
+    # 检查fonttools是否安装
+    try:
+        import fontTools
+    except ImportError:
+        print("✗ 错误: 需要安装 fonttools 库")
+        print("请运行: pip install fonttools")
+        return 1
+    
     print("=" * 60)
-    print("字体文件缩减工具 - 精简版")
+    print("字体文件子集化工具")
     print("=" * 60)
     print("说明:")
-    print("1. 请确保同目录下有: input.ttf (原始字体)")
-    print("2. 请确保同目录下有: common_chinese.txt (常用汉字表)")
-    print("3. 输出文件为: output_subset.ttf")
+    print("1. 请选择要处理的字体文件")
+    print("2. 需要common_chinese.txt文件（在字体文件目录或脚本目录）")
+    print("3. 输出文件在原目录，文件名添加_lighter后缀")
     print("=" * 60)
     
+    # 获取脚本所在目录
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    
+    # 选择字体文件
+    font_file = select_font_file()
+    if not font_file:
+        return 1
+    
+    # 查找汉字表文件
+    chinese_file = get_chinese_file_path(script_dir, font_file)
+    if not chinese_file:
+        print("✗ 错误: 未找到common_chinese.txt文件")
+        print("请将common_chinese.txt文件放在以下位置之一:")
+        print(f"1. 字体文件目录: {os.path.dirname(font_file)}")
+        print(f"2. 脚本目录: {script_dir}")
+        return 1
+    
+    print(f"✓ 找到汉字表文件: {chinese_file}")
+    print(f"✓ 选择的字体文件: {font_file}")
+    
     # 执行字体缩减
-    success = subset_font()
+    success, output_file = subset_font(font_file, chinese_file)
     
     if success:
         print("\n" + "=" * 60)
-        print("✓ 处理完成! 新字体已保存为: output_subset.ttf")
+        print("✓ 处理完成!")
+        print(f"新字体已保存为: {output_file}")
         print("\n使用建议:")
         print("1. 可以在网页中使用，提高加载速度")
         print("2. 如需更多字符，可修改 common_chinese.txt 文件")
         print("=" * 60)
         return 0
     else:
+        print("\n" + "=" * 60)
+        print("✗ 处理失败")
+        print("=" * 60)
         return 1
 
-def check_fonttools():
-    """检查fonttools是否安装"""
-    try:
-        import fontTools
-        return True
-    except ImportError:
-        print("✗ 错误: 需要安装 fonttools 库")
-        print("请运行: pip install fonttools")
-        return False
-
-def create_sample_files():
-    """创建必要的示例文件"""
-    # 创建示例汉字表文件（如果需要）
-    if not os.path.exists("common_chinese.txt"):
-        print("创建示例汉字表文件...")
-        sample_content = """0001	一	yī
-0002	乙	yǐ
-0003	二	èr
-0004	十	shí
-0005	丁	dīng
-0006	厂	chǎng
-0007	七	qī
-0008	卜	bo, bǔ
-0009	八	bā
-0010	人	rén
-0011	入	rù
-0012	儿	ér
-0013	几	jǐ, jī
-0014	了	le, liǎo
-0015	乃	nǎi
-0016	刀	dāo
-0017	力	lì
-0018	又	yòu
-0019	三	sān
-0020	千	qiān"""
-        
-        with open("common_chinese.txt", 'w', encoding='utf-8') as f:
-            f.write(sample_content)
-        print("✓ 已创建示例汉字表文件: common_chinese.txt")
-        print("注意: 这仅包含少量示例汉字，请替换为完整的汉字表")
-    
-    # 检查输入字体文件是否存在
-    if not os.path.exists("input.ttf"):
-        print("\n✗ 错误: 输入字体文件不存在: input.ttf")
-        print("请将您的字体文件重命名为 input.ttf 并放在同一目录")
-        return False
-    
-    return True
-
 if __name__ == "__main__":
-    # 检查fonttools是否安装
-    if not check_fonttools():
-        sys.exit(1)
-    
-    # 创建必要的文件
-    if not create_sample_files():
+    # 检查tkinter是否可用
+    try:
+        import tkinter
+    except ImportError:
+        print("✗ 错误: tkinter 不可用")
+        print("在Windows上，请重新安装Python并选择安装tkinter")
         sys.exit(1)
     
     sys.exit(main())
